@@ -1,10 +1,11 @@
-/** SVG 谱面：代码生成音符图形、空档休止、连音线、播放头与当前音联动 */
+/** SVG 谱面：代码生成音符图形、空档休止、连音线、播放头与当前音联动、配声预览覆盖层 */
 
 import { useMemo } from 'react';
 import { BAR_TICKS, TICKS_PER_BEAT, tickInBar } from '../model/constants';
 import { headX, layoutProject, xAtTick } from '../model/layout';
 import { noteGlyph, restGlyph, tieArc } from '../model/notation';
 import { pitchInfo } from '../model/pitches';
+import type { VoicingPreview } from '../model/voicing';
 import type { Project, ScoreEvent } from '../model/types';
 
 interface Props {
@@ -12,6 +13,8 @@ interface Props {
   currentTick: number;
   activeSourceIds: string[];
   onSeek: (tick: number) => void;
+  /** 配声预览（不写入原声部）：在独立泳道标出每个选择的来源与移动 */
+  voicingPreview?: VoicingPreview | null;
 }
 
 const STAFF_H = 64;
@@ -19,8 +22,12 @@ const TRACK_GAP = 30;
 const PAD_X = 28;
 const TOP = 34;
 const BAR_GAP = 14;
+/** 配声预览泳道参数 */
+const LANE_H = 30;
+const LANE_GAP = 8;
+const PREVIEW_HEADROOM = 26;
 
-export function ScoreView({ project, currentTick, activeSourceIds, onSeek }: Props) {
+export function ScoreView({ project, currentTick, activeSourceIds, onSeek, voicingPreview }: Props) {
   const layout = useMemo(() => layoutProject(project), [project]);
   const barOffsets = useMemo(() => {
     const offs: number[] = [];
@@ -32,8 +39,12 @@ export function ScoreView({ project, currentTick, activeSourceIds, onSeek }: Pro
     return offs;
   }, [layout, project.barCount]);
 
+  const plan = project.voicing;
+  const previewActive = !!plan && !!voicingPreview;
+  const previewExtra = previewActive ? PREVIEW_HEADROOM + plan!.voiceCount * (LANE_H + LANE_GAP) + 6 : 0;
+
   const totalWidth = PAD_X * 2 + layout.totalWidth + (project.barCount - 1) * BAR_GAP;
-  const totalHeight = TOP * 2 + project.tracks.length * (STAFF_H + TRACK_GAP) + 24;
+  const totalHeight = TOP * 2 + project.tracks.length * (STAFF_H + TRACK_GAP) + 24 + previewExtra;
   const head = headX(project, layout, currentTick);
   const headPx = barOffsets[head.bar] + head.x;
   const active = new Set(activeSourceIds);
@@ -41,6 +52,19 @@ export function ScoreView({ project, currentTick, activeSourceIds, onSeek }: Pro
   const eventX = (e: ScoreEvent): { bar: number; x: number } => {
     const bar = Math.floor(e.start / BAR_TICKS);
     return { bar, x: barOffsets[bar] + xAtTick(layout.bars[bar], tickInBar(e.start)) };
+  };
+
+  /** 预览泳道几何：起点 -> x，音高 -> 泳道内 y（按该声部范围居中） */
+  const lanesTop = TOP + project.tracks.length * (STAFF_H + TRACK_GAP) + PREVIEW_HEADROOM;
+  const previewX = (tick: number): number => {
+    const bar = Math.min(Math.floor(tick / BAR_TICKS), project.barCount - 1);
+    return barOffsets[bar] + xAtTick(layout.bars[bar], tickInBar(tick));
+  };
+  const previewY = (voice: number, midi: number): number => {
+    const r = plan!.ranges[voice];
+    const mid = r ? (r.low + r.high) / 2 : midi;
+    const laneTop = lanesTop + voice * (LANE_H + LANE_GAP);
+    return Math.max(laneTop + 4, Math.min(laneTop + LANE_H - 4, laneTop + LANE_H / 2 - (midi - mid) * 2));
   };
 
   return (
@@ -181,6 +205,79 @@ export function ScoreView({ project, currentTick, activeSourceIds, onSeek }: Pro
             </g>
           );
         })}
+        {previewActive && (
+          <g data-testid="voicing-preview">
+            {(() => {
+              const stale = voicingPreview!.revision !== plan!.revision;
+              const color = stale ? '#9ca3af' : '#d97706';
+              const statusText = stale
+                ? ' · 已过期（候选已修订）'
+                : voicingPreview!.complete
+                  ? ' · 完整'
+                  : ` · 预览中 ${voicingPreview!.steps.length}/${plan!.positions.length}`;
+              return (
+                <>
+                  <text x={4} y={lanesTop - 12} fill={color} fontSize="11" fontWeight="bold">
+                    {`配声预览（未写入声部）· ${voicingPreview!.strategy === 'global' ? '整句' : '逐位置'}${statusText}`}
+                  </text>
+                  {plan!.ranges.map((_, v) => {
+                    const laneTop = lanesTop + v * (LANE_H + LANE_GAP);
+                    return (
+                      <g key={`lane-${v}`}>
+                        <text x={4} y={laneTop + LANE_H / 2 + 3} fill={color} fontSize="9">
+                          声部{v + 1}
+                        </text>
+                        <line x1={PAD_X} y1={laneTop + LANE_H / 2} x2={totalWidth - PAD_X} y2={laneTop + LANE_H / 2} stroke="#eee" strokeWidth={0.6} />
+                      </g>
+                    );
+                  })}
+                  {/* 声部移动连线与每声部半音移动标注 */}
+                  {voicingPreview!.steps.slice(1).map((step, k) => {
+                    const prev = voicingPreview!.steps[k];
+                    const pos = plan!.positions[step.positionIndex];
+                    const ppos = plan!.positions[prev.positionIndex];
+                    if (!pos || !ppos) return null;
+                    const x1 = previewX(ppos.start);
+                    const x2 = previewX(pos.start);
+                    return plan!.ranges.map((_, v) => {
+                      const y1 = previewY(v, prev.pitches[v]);
+                      const y2 = previewY(v, step.pitches[v]);
+                      const delta = step.pitches[v] - prev.pitches[v];
+                      return (
+                        <g key={`move-${k}-${v}`}>
+                          <line x1={x1} y1={y1} x2={x2} y2={y2} stroke={color} strokeWidth={1} strokeDasharray="3 2" />
+                          <text x={(x1 + x2) / 2 - 6} y={(y1 + y2) / 2 - 2} fill={color} fontSize="8">
+                            <title>{`声部${v + 1} 移动 ${delta > 0 ? '+' : ''}${delta} 半音`}</title>
+                            {delta > 0 ? `+${delta}` : delta}
+                          </text>
+                        </g>
+                      );
+                    });
+                  })}
+                  {/* 每个选择的音符、来源（候选序号）与总移动 */}
+                  {voicingPreview!.steps.map((step, i) => {
+                    const pos = plan!.positions[step.positionIndex];
+                    if (!pos) return null;
+                    const x = previewX(pos.start);
+                    return (
+                      <g key={`step-${i}`}>
+                        <text x={x - 8} y={lanesTop - 2} fill={color} fontSize="9" fontWeight="bold">
+                          <title>{`位置${i + 1} 来源：候选#${step.candidateIndex + 1}；移动 +${step.moveCost}（累计 ${step.cumulativeCost}）`}</title>
+                          {`#${step.candidateIndex + 1}${i > 0 ? ` +${step.moveCost}` : ''}`}
+                        </text>
+                        {step.pitches.map((midi, v) => (
+                          <ellipse key={v} cx={x} cy={previewY(v, midi)} rx={5} ry={3.4} fill={color} opacity={0.9}>
+                            <title>{`声部${v + 1} ${pitchInfo(midi).sharpName}(${midi}) · 位置${i + 1} 候选#${step.candidateIndex + 1}`}</title>
+                          </ellipse>
+                        ))}
+                      </g>
+                    );
+                  })}
+                </>
+              );
+            })()}
+          </g>
+        )}
         <line data-testid="playhead" x1={headPx} y1={12} x2={headPx} y2={totalHeight - 10} stroke="#ef4444" strokeWidth={1.4} pointerEvents="none" />
       </svg>
     </div>

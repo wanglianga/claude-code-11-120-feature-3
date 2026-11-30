@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AudioEngine } from '../audio/AudioEngine';
 import { ProjectHistory } from '../model/history';
+import { normalizeProject } from '../model/project';
 import { buildSampleProject } from '../model/sampleProject';
 import { storage } from '../storage/idb';
 import type { Project } from '../model/types';
@@ -36,7 +37,7 @@ export function useWorkbench() {
     (async () => {
       const draft = await storage.loadDraft();
       const saved = await storage.loadProject();
-      const initial = draft ?? saved ?? buildSampleProject();
+      const initial = normalizeProject(draft ?? saved ?? buildSampleProject());
       if (cancelled) return;
       if (draft) {
         await storage.saveProject(draft);

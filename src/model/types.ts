@@ -47,6 +47,43 @@ export interface Track {
 
 export type LayoutMode = 'proportional' | 'local';
 
+/** 单个声部的音域（半音编号闭区间），声部 0 为最低声部 */
+export interface VoiceRange {
+  low: number;
+  high: number;
+}
+
+/**
+ * 配声位置：按音乐时间排列的一个和弦候选槽。
+ * 候选音高组直接给出可用音高（不从和弦名猜音），每组按低到高绑定声部。
+ */
+export interface VoicingPosition {
+  id: string;
+  /** 全局起点（刻，120 的倍数） */
+  start: number;
+  /** 正时值（刻，120 的倍数）；生成的声部事件沿用该时值 */
+  duration: number;
+  /** 候选音高组列表；每组为低到高的半音编号数组，长度应等于声部数 */
+  candidates: number[][];
+  /** 各声部锁定音（null = 不锁定）；锁定后候选必须逐声部等于锁定音 */
+  locked: (number | null)[];
+}
+
+/** 自动配声方案：声部数、各声部范围与按时间排列的候选目录 */
+export interface VoicingPlan {
+  id: string;
+  name: string;
+  voiceCount: number;
+  /** 各声部范围（索引即声部号，0 为最低声部） */
+  ranges: VoiceRange[];
+  /** 按起点升序的位置列表，位置间不允许时间交叠 */
+  positions: VoicingPosition[];
+  /** 候选修订号：任何影响链求解的编辑（位置/候选/锁定/声部范围）都会 +1 */
+  revision: number;
+  /** 上一次确认生成的声部轨道 id（再次确认时整体替换） */
+  generatedTrackIds: string[];
+}
+
 export interface Project {
   version: 1;
   name: string;
@@ -54,6 +91,8 @@ export interface Project {
   tempos: TempoMark[];
   barCount: number;
   layoutMode: LayoutMode;
+  /** 自动配声方案（无则为 null）；随工程一起保存/撤销/导出 */
+  voicing: VoicingPlan | null;
 }
 
 /** 布局计算出的单列定位结果 */

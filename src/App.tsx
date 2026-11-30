@@ -3,13 +3,17 @@ import { EditorPanel } from './components/EditorPanel';
 import { EventList } from './components/EventList';
 import { ScoreView } from './components/ScoreView';
 import { Toolbar } from './components/Toolbar';
+import { VoicingPanel } from './components/VoicingPanel';
 import { layoutProject } from './model/layout';
+import type { VoicingPreview } from './model/voicing';
 import { useWorkbench } from './state/useWorkbench';
 
 export default function App() {
   const wb = useWorkbench();
   const [selectedTrackId, setSelectedTrackId] = useState<string | null>(null);
   const [toast, setToast] = useState('');
+  const [sideTab, setSideTab] = useState<'edit' | 'voicing'>('edit');
+  const [voicingPreview, setVoicingPreview] = useState<VoicingPreview | null>(null);
 
   useEffect(() => {
     if (!wb.project) return;
@@ -70,6 +74,7 @@ export default function App() {
             currentTick={wb.status.currentTick}
             activeSourceIds={wb.status.activeSourceIds}
             onSeek={wb.seek}
+            voicingPreview={voicingPreview}
           />
           <div className="row gap">
             <button type="button" onClick={wb.loadSample}>
@@ -81,14 +86,34 @@ export default function App() {
           </div>
         </section>
         <aside className="side">
-          <EditorPanel
-            project={wb.project}
-            selectedTrackId={selectedTrackId}
-            onSelectTrack={setSelectedTrackId}
-            onApply={wb.apply}
-            onToast={setToast}
-          />
-          <EventList project={wb.project} selectedTrackId={selectedTrackId} onApply={wb.apply} onToast={setToast} />
+          <div className="tab-bar">
+            <button type="button" className={sideTab === 'edit' ? 'active' : ''} onClick={() => setSideTab('edit')}>
+              谱面编辑
+            </button>
+            <button type="button" className={sideTab === 'voicing' ? 'active' : ''} onClick={() => setSideTab('voicing')}>
+              自动配声
+            </button>
+          </div>
+          {sideTab === 'edit' ? (
+            <>
+              <EditorPanel
+                project={wb.project}
+                selectedTrackId={selectedTrackId}
+                onSelectTrack={setSelectedTrackId}
+                onApply={wb.apply}
+                onToast={setToast}
+              />
+              <EventList project={wb.project} selectedTrackId={selectedTrackId} onApply={wb.apply} onToast={setToast} />
+            </>
+          ) : (
+            <VoicingPanel
+              project={wb.project}
+              onApply={wb.apply}
+              onToast={setToast}
+              preview={voicingPreview}
+              onPreviewChange={setVoicingPreview}
+            />
+          )}
         </aside>
       </main>
 

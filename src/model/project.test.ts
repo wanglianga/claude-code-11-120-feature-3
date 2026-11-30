@@ -10,8 +10,11 @@ import {
   makeNote,
   makeRest,
   moveBar,
+  normalizeProject,
 } from './project';
 import { ProjectHistory } from './history';
+import { buildSampleVoicingPlan } from './sampleVoicing';
+import { setVoicing } from './voicing';
 import type { NoteEvent } from './types';
 
 function projectWithTrack() {
@@ -149,5 +152,20 @@ describe('撤销/恢复', () => {
     expect(h.undo().tracks[0].events.length).toBe(0);
     expect(h.canRedo).toBe(true);
     expect(h.redo().tracks[0].events.length).toBe(1);
+  });
+});
+
+describe('旧格式工程兼容', () => {
+  it('缺少配声字段的旧工程经规整后 voicing 为 null，位置列表保持按起点排序', () => {
+    const legacy = createProject() as unknown as Record<string, unknown>;
+    delete legacy.voicing;
+    const normalized = normalizeProject(legacy as unknown as ReturnType<typeof createProject>);
+    expect(normalized.voicing).toBeNull();
+
+    const withPlan = setVoicing(createProject(), buildSampleVoicingPlan()).project!;
+    // 打乱位置顺序后规整应恢复按起点升序
+    withPlan.voicing!.positions.reverse();
+    const n2 = normalizeProject(withPlan);
+    expect(n2.voicing!.positions.map((x) => x.start)).toEqual([0, BAR_TICKS, 2 * BAR_TICKS]);
   });
 });

@@ -3,6 +3,7 @@
 import { BAR_TICKS, TICKS_PER_BEAT } from './constants';
 import { nameToMidi } from './pitches';
 import { addEvent, createProject, makeNote, makeRest, setTempo, uid } from './project';
+import { buildSampleVoicingPlan } from './sampleVoicing';
 import type { Project } from './types';
 
 function n(name: string): number {
@@ -51,5 +52,7 @@ export function buildSampleProject(): Project {
   p = setTempo(p, 0, 100).project!;
   p = setTempo(p, 3, 160).project!;
   p.barCount = 4;
+  // 内置题目给定的示例配声方案（局部 21 / 整句 7），打开即可求解验证
+  p.voicing = buildSampleVoicingPlan();
   return p;
 }

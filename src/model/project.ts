@@ -24,7 +24,18 @@ export function createProject(name = '新工程'): Project {
     tempos: [{ id: uid('tempo'), bar: 0, bpm: DEFAULT_BPM }],
     barCount: 4,
     layoutMode: 'proportional',
+    voicing: null,
   };
+}
+
+/** 规整从存储/导入读回的工程：补齐后续版本新增字段（如配声方案） */
+export function normalizeProject(p: Project): Project {
+  if (p.voicing === undefined) p.voicing = null;
+  if (p.voicing) {
+    p.voicing.positions = [...p.voicing.positions].sort((a, b) => a.start - b.start || a.id.localeCompare(b.id));
+    p.voicing.generatedTrackIds = p.voicing.generatedTrackIds ?? [];
+  }
+  return p;
 }
 
 export function eventEnd(e: ScoreEvent): number {
